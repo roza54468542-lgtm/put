@@ -217,7 +217,7 @@ label.f{display:grid;gap:6px;font-size:14px;font-weight:600;margin-bottom:12px}
 <label class="f">Почта<input type="email" id="lmail" autocomplete="username" value="roza54468542@gmail.com" required style="width:100%;min-height:44px;border:2px solid var(--soft);background:var(--bg);padding:10px 12px;font-size:16px"></label>
 <label class="f">Пароль<input type="password" id="lpass" autocomplete="current-password" required minlength="6" style="width:100%;min-height:44px;border:2px solid var(--soft);background:var(--bg);padding:10px 12px;font-size:16px"></label>
 <div id="lerr"></div>
-<div class="acts"><button type="button" class="btn pri" id="lgoo" style="width:100%">Войти через Google</button></div><p class="mut" style="font-size:13px;margin:14px 0 8px">или по почте и паролю</p><div class="acts"><button class="btn" id="lbtn">Войти</button><button type="button" class="btn" id="lreg">Создать аккаунт</button></div></form></div>
+<div class="acts"><button type="button" class="btn pri" id="lgoo" style="width:100%">Войти через Google</button></div><p class="mut" style="font-size:13px;margin:14px 0 8px">или по почте и паролю</p><div class="acts"><button class="btn" id="lbtn">Войти</button><button type="button" class="btn" id="lreg">Создать аккаунт</button></div><button type="button" class="btn ghost" id="lreset" style="margin-top:10px;width:100%">Задать или сбросить пароль</button></form></div>
 <div id="toast"><span id="tt"></span><button id="tu">Отменить</button></div>
 <script>
 {
@@ -316,6 +316,8 @@ async function connect(){
     firebase.auth().signInWithEmailAndPassword($('#lmail').value.trim(),$('#lpass').value).catch(x=>err(msg(x&&x.code))).then(()=>{b.disabled=false})});
   $('#lgoo').addEventListener('click',()=>{err('');const pr=new firebase.auth.GoogleAuthProvider();pr.setCustomParameters({login_hint:'roza54468542@gmail.com'});
     firebase.auth().signInWithPopup(pr).catch(x=>{const c=x&&x.code;if(c==='auth/popup-blocked'||c==='auth/operation-not-supported-in-this-environment')return firebase.auth().signInWithRedirect(pr);if(c==='auth/popup-closed-by-user'||c==='auth/cancelled-popup-request')return;err(c==='auth/operation-not-allowed'||c==='auth/unauthorized-domain'?'Вход через Google ещё не включён — скоро включу.':msg(c))})});
+  $('#lreset').addEventListener('click',()=>{const em=$('#lmail').value.trim();if(!em){err('Впиши почту.');return}
+    firebase.auth().sendPasswordResetEmail(em).then(()=>{$('#lerr').textContent='Письмо отправлено на '+em+'. Открой его (проверь и «Спам»), нажми ссылку и введи новый пароль. Потом войди здесь с этим паролем.'}).catch(x=>err(msg(x&&x.code)))});
   $('#lreg').addEventListener('click',()=>{err('');const em=$('#lmail').value.trim(),pw=$('#lpass').value;if(!em||pw.length<6){err('Впиши почту и пароль (от 6 символов).');return}
     firebase.auth().createUserWithEmailAndPassword(em,pw).catch(x=>err(msg(x&&x.code)))});
 }
@@ -784,7 +786,8 @@ function settingsSheet(){
   <form data-f="anew" class="row" style="flex-wrap:nowrap"><input type="text" name="n" maxlength="40" placeholder="Новая сфера, например «Учёба»" required><button class="btn sm pri">+</button></form>
   <h2>Установка</h2><div id="dsk" class="mut"></div>
   <h2>Данные</h2><p><span class="dot" id="syncdot"></span> ${esc(st)}</p>
-  ${USER?`<p class="mut" style="font-size:14px">Аккаунт: ${esc(USER.email||'')}</p>`:''}
+  ${USER?`<p class="mut" style="font-size:14px">Аккаунт: ${esc(USER.email||'')}</p>
+  <form data-f="setpw" class="row" style="flex-wrap:nowrap;margin-bottom:10px"><input type="password" name="p" minlength="6" required autocomplete="new-password" placeholder="Пароль для входа (от 6 символов)"><button class="btn sm pri">Задать</button></form>`:''}
   <div class="acts"><button class="btn sm" data-act="export">Скопировать резервную копию</button>${USER?'<button class="btn sm" data-act="logout">Выйти</button>':''}<button class="btn sm ghost" data-act="reset">Стереть всё</button></div><div id="rz"></div>`);
   setSync(sync);deskPanel();
 }
@@ -893,6 +896,9 @@ function deskPanel(){
     'В Chrome: меню ⋮ → «Установить приложение» (или «Добавить на гл. экран» → «Установить»). На ноутбуке — значок установки справа в адресной строке.';
 }
 A.dinst=async()=>{if(!BIP)return;BIP.prompt();try{await BIP.userChoice}catch(e){}BIP=null;deskPanel()};
+F.setpw=async(f,fd)=>{const pw=String(fd.get('p')||'');if(pw.length<6){toast('Минимум 6 символов');return}const u=firebase.auth().currentUser;if(!u)return;
+  try{if(u.providerData.some(p=>p.providerId==='password'))await u.updatePassword(pw);else await u.linkWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,pw));toast('Пароль задан — теперь можно входить по почте и паролю');closeSheet()}
+  catch(e){toast(e&&e.code==='auth/requires-recent-login'?'Выйди и войди снова через Google, потом задай пароль':'Не удалось задать пароль')}};
 A.logout=()=>{if(window.firebase)firebase.auth().signOut();closeSheet()};
 A.keyedit=()=>openSheet(`<h3>Ключ Gemini${X}</h3>`+keyCard().replace('<div class="card" style="margin-top:12px">','<div>'));
 F.gkey=async(f,fd)=>{const k=String(fd.get('k')||'').trim();if(k.length<20){toast('Ключ слишком короткий');return}if(!SECRET){if(FB.apiKey){toast('Сначала войди в аккаунт');return}try{localStorage.setItem('put-gkey',k)}catch(e){}GKEY=k;closeSheet();render(true);toast('Наставник подключён');return}
