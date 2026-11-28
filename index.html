@@ -488,7 +488,34 @@ V.habits=()=>{
 /* ---------- mentor ---------- */
 let aiBusy=false,aiCtrl=null,CFGM='';
 const MODELS=['gemini-flash-latest','gemini-3.5-flash','gemini-2.5-flash'];
+/* Firebase AI Logic: Gemini через проект Firebase, без своего ключа */
+let AIL=null,AIL_OFF=false;
+async function ailModel(model,sys){
+  if(!AIL){let err;
+    for(const v of ['13.4.0','12.0.0','11.10.0']){try{
+      const app=await import('https://www.gstatic.com/firebasejs/'+v+'/firebase-app.js');
+      const ai=await import('https://www.gstatic.com/firebasejs/'+v+'/firebase-ai.js');
+      const a=app.getApps().find(x=>x.name==='ai')||app.initializeApp(FB,'ai');
+      AIL={ai,inst:ai.getAI(a,{backend:new ai.GoogleAIBackend()})};break}catch(e){err=e}}
+    if(!AIL)throw{code:'ail_load',e:err}}
+  return AIL.ai.getGenerativeModel(AIL.inst,{model,systemInstruction:sys,generationConfig:{temperature:0.6,maxOutputTokens:4096}});
+}
+async function geminiAIL(msgs,onText){
+  const sys=msgs[0].content;const contents=msgs.slice(2).map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
+  const list=CFGM?[CFGM,...MODELS.filter(x=>x!==CFGM)]:MODELS;let last=null;
+  for(const model of list){
+    try{const md=await ailModel(model,sys);const r=await md.generateContentStream({contents});let text='';
+      for await(const ch of (r.stream||r)){try{text+=typeof ch.text==='function'?ch.text():(ch.text||'')}catch(e){}onText(text)}
+      CFGM=model;return{text}}
+    catch(e){const m=String(e&&(e.message||e.code)||'');last=e;
+      if(/not found|404|is not supported|NOT_FOUND/i.test(m))continue;
+      if(/429|quota|RESOURCE_EXHAUSTED/i.test(m))throw{code:'rate_limited'};
+      if(/api-not-enabled|not been used|disabled|PERMISSION_DENIED|403/i.test(m)){AIL_OFF=true;throw{code:'ail_off'}}
+      throw e}}
+  throw last||{code:'model'};
+}
 async function gemini(msgs,onText,signal){
+  if(!GKEY)return geminiAIL(msgs,onText);
   const sys=msgs[0].content;const contents=msgs.slice(2).map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
   const list=CFGM?[CFGM,...MODELS.filter(x=>x!==CFGM)]:MODELS;let last=null;
   for(const model of list){
@@ -547,7 +574,7 @@ V.mentor=()=>{
   const intro=`<div class="msg a">Я твой наставник. Напиши цель и срок — например, «заработать 100 000 ₴ на P2P до марта» или «минус 8 кг к лету». Задам пару вопросов и предложу маршрут: подцели, привычки и задачи по дням. Ничего не добавлю без твоего «ок».</div>`;
   return `<div class="row" style="justify-content:space-between"><h1 class="disp" style="margin-bottom:6px">Наставник</h1><span class="row">${GKEY?'<button class="btn sm ghost" data-act="keyedit">Ключ</button>':''}${ms.length?'<button class="btn sm ghost" data-act="chatclear">Очистить чат</button>':''}</span></div>
   <div class="chips">${chips}</div>
-  ${!GKEY?(col||!FB.apiKey?keyCard():'<div class="empty">Войди в аккаунт, чтобы подключить наставника.</div>'):''}
+  ${!GKEY&&(AIL_OFF||!FB.apiKey)?(col||!FB.apiKey?keyCard():'<div class="empty">Войди в аккаунт, чтобы подключить наставника.</div>'):''}
   <div class="chat" id="chat">${ms.length?ms.map(bubble).join(''):intro}<div id="chatend"></div></div>
   <form class="composer" data-f="ask"><textarea name="q" id="q" rows="1" placeholder="Напиши цель, вопрос или как прошёл день" ${aiBusy?'disabled':''}></textarea><button class="btn pri" ${aiBusy?'disabled':''}>${aiBusy?'…':'Отпр.'}</button></form>
   <p class="mut" id="ainote" style="font-size:13px"></p>`;
@@ -593,7 +620,7 @@ function buildInput(){
 }
 async function ask(text){
   text=(text||'').trim();if(!text||aiBusy)return;
-  if(!GKEY){view='mentor';location.hash='mentor';render(true);toast('Сначала подключи ключ Gemini');return}
+  if(!GKEY&&(!FB.apiKey||!USER)){view='mentor';location.hash='mentor';render(true);toast(FB.apiKey?'Сначала войди в аккаунт':'Сначала подключи ключ Gemini');return}
   const ms=D.chat.msgs;ms.push({r:'u',t:text,at:Date.now()});
   const m={r:'a',t:'',at:Date.now(),pend:true};ms.push(m);
   aiBusy=true;if(view!=='mentor'){view='mentor';location.hash='mentor'}render(true);
@@ -603,7 +630,7 @@ async function ask(text){
     m.t=res.text||m.t;
   }catch(e){
     m.err=true;
-    m.t=e&&e.code==='rate_limited'?'Лимит бесплатного Gemini на сейчас исчерпан. Подожди минуту (или до завтра) и попробуй снова.':e&&e.code==='bad_key'?'Ключ Gemini не подходит. Проверь его в настройках наставника.':e&&e.code==='model'?'Gemini не нашёл модель. Напиши Claude — обновлю.':!navigator.onLine?'Нет интернета.':'Не получилось ответить. Попробуй ещё раз.';
+    m.t=e&&e.code==='rate_limited'?'Лимит бесплатного Gemini на сейчас исчерпан. Подожди минуту (или до завтра) и попробуй снова.':e&&e.code==='ail_off'?'ИИ в Firebase ещё не включён. Можно вставить свой ключ Gemini ниже.':e&&e.code==='bad_key'?'Ключ Gemini не подходит. Проверь его в настройках наставника.':e&&e.code==='model'?'Gemini не нашёл модель. Напиши Claude — обновлю.':!navigator.onLine?'Нет интернета.':'Не получилось ответить. Попробуй ещё раз.';
   }
   delete m.pend;
   const pm=m.t.match(/<plan>([\s\S]*?)<\/plan>/);
