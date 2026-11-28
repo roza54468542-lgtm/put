@@ -217,7 +217,7 @@ label.f{display:grid;gap:6px;font-size:14px;font-weight:600;margin-bottom:12px}
 <label class="f">Почта<input type="email" id="lmail" autocomplete="username" value="roza54468542@gmail.com" required style="width:100%;min-height:44px;border:2px solid var(--soft);background:var(--bg);padding:10px 12px;font-size:16px"></label>
 <label class="f">Пароль<input type="password" id="lpass" autocomplete="current-password" required minlength="6" style="width:100%;min-height:44px;border:2px solid var(--soft);background:var(--bg);padding:10px 12px;font-size:16px"></label>
 <div id="lerr"></div>
-<div class="acts"><button class="btn pri" id="lbtn">Войти</button><button type="button" class="btn" id="lreg">Создать аккаунт</button></div></form></div>
+<div class="acts"><button type="button" class="btn pri" id="lgoo" style="width:100%">Войти через Google</button></div><p class="mut" style="font-size:13px;margin:14px 0 8px">или по почте и паролю</p><div class="acts"><button class="btn" id="lbtn">Войти</button><button type="button" class="btn" id="lreg">Создать аккаунт</button></div></form></div>
 <div id="toast"><span id="tt"></span><button id="tu">Отменить</button></div>
 <script>
 {
@@ -314,6 +314,8 @@ async function connect(){
   const msg=c=>c==='auth/too-many-requests'?'Слишком много попыток. Подожди пару минут.':c==='auth/network-request-failed'?'Нет интернета.':c==='auth/invalid-email'?'Почта с ошибкой.':c==='auth/email-already-in-use'?'Такой аккаунт уже есть — нажми «Войти».':c==='auth/weak-password'?'Пароль минимум 6 символов.':c==='auth/operation-not-allowed'?'В Firebase не включён вход по почте.':'Неверная почта или пароль.';
   $('#lform').addEventListener('submit',e=>{e.preventDefault();err('');const b=$('#lbtn');b.disabled=true;
     firebase.auth().signInWithEmailAndPassword($('#lmail').value.trim(),$('#lpass').value).catch(x=>err(msg(x&&x.code))).then(()=>{b.disabled=false})});
+  $('#lgoo').addEventListener('click',()=>{err('');const pr=new firebase.auth.GoogleAuthProvider();pr.setCustomParameters({login_hint:'roza54468542@gmail.com'});
+    firebase.auth().signInWithPopup(pr).catch(x=>{const c=x&&x.code;if(c==='auth/popup-blocked'||c==='auth/operation-not-supported-in-this-environment')return firebase.auth().signInWithRedirect(pr);if(c==='auth/popup-closed-by-user'||c==='auth/cancelled-popup-request')return;err(c==='auth/operation-not-allowed'||c==='auth/unauthorized-domain'?'Вход через Google ещё не включён — скоро включу.':msg(c))})});
   $('#lreg').addEventListener('click',()=>{err('');const em=$('#lmail').value.trim(),pw=$('#lpass').value;if(!em||pw.length<6){err('Впиши почту и пароль (от 6 символов).');return}
     firebase.auth().createUserWithEmailAndPassword(em,pw).catch(x=>err(msg(x&&x.code)))});
 }
