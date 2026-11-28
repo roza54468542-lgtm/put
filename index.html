@@ -214,7 +214,7 @@ label.f{display:grid;gap:6px;font-size:14px;font-weight:600;margin-bottom:12px}
 <main id="main"></main>
 <div id="ov"><div id="sh" role="dialog" aria-modal="true"></div></div>
 <div id="login"><form id="lform"><div class="big disp">ПУТЬ</div><p class="mut" style="margin-top:0">Цели, привычки и наставник. Войди, чтобы телефон и ноутбук видели одни данные.</p>
-<label class="f">Почта<input type="email" id="lmail" autocomplete="username" required style="width:100%;min-height:44px;border:2px solid var(--soft);background:var(--bg);padding:10px 12px;font-size:16px"></label>
+<label class="f">Почта<input type="email" id="lmail" autocomplete="username" value="roza54468542@gmail.com" required style="width:100%;min-height:44px;border:2px solid var(--soft);background:var(--bg);padding:10px 12px;font-size:16px"></label>
 <label class="f">Пароль<input type="password" id="lpass" autocomplete="current-password" required minlength="6" style="width:100%;min-height:44px;border:2px solid var(--soft);background:var(--bg);padding:10px 12px;font-size:16px"></label>
 <div id="lerr"></div>
 <div class="acts"><button class="btn pri" id="lbtn">Войти</button><button type="button" class="btn" id="lreg">Создать аккаунт</button></div></form></div>
@@ -294,7 +294,7 @@ async function connect(){
   firebase.auth().onAuthStateChanged(u=>{
     if(unsub){unsub();unsub=null}
     USER=u;
-    if(!u){col=null;$('#login').classList.add('on');return}
+    if(!u){col=null;$('#login').classList.add('on');setTimeout(()=>{try{$('#lpass').focus()}catch(e){}},300);return}
     $('#login').classList.remove('on');
     col=fdb.collection('users').doc(u.uid).collection('data');SECRET=col.doc('secret');firstLive=false;
     const t=setTimeout(()=>{if(sync!=='ok')setSync('slow')},10000);
