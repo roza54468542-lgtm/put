@@ -487,50 +487,41 @@ V.habits=()=>{
 
 /* ---------- mentor ---------- */
 let aiBusy=false,aiCtrl=null,CFGM='';
-const MODELS=['gemini-flash-latest','gemini-3.5-flash','gemini-2.5-flash'];
-/* Firebase AI Logic: Gemini через проект Firebase, без своего ключа */
-let AIL=null,AIL_OFF=false;
-async function ailModel(model,sys){
-  if(!AIL){let err;
-    for(const v of ['13.4.0','12.0.0','11.10.0']){try{
-      const app=await import('https://www.gstatic.com/firebasejs/'+v+'/firebase-app.js');
-      const ai=await import('https://www.gstatic.com/firebasejs/'+v+'/firebase-ai.js');
-      const a=app.getApps().find(x=>x.name==='ai')||app.initializeApp(FB,'ai');
-      AIL={ai,inst:ai.getAI(a,{backend:new ai.GoogleAIBackend()})};break}catch(e){err=e}}
-    if(!AIL)throw{code:'ail_load',e:err}}
-  return AIL.ai.getGenerativeModel(AIL.inst,{model,systemInstruction:sys,generationConfig:{temperature:0.6,maxOutputTokens:4096}});
-}
-async function geminiAIL(msgs,onText){
-  const sys=msgs[0].content;const contents=msgs.slice(2).map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
-  const list=CFGM?[CFGM,...MODELS.filter(x=>x!==CFGM)]:MODELS;let last=null;
-  for(const model of list){
-    try{const md=await ailModel(model,sys);const r=await md.generateContentStream({contents});let text='';
-      for await(const ch of (r.stream||r)){try{text+=typeof ch.text==='function'?ch.text():(ch.text||'')}catch(e){}onText(text)}
-      CFGM=model;return{text}}
-    catch(e){const m=String(e&&(e.message||e.code)||'');last=e;
-      if(/not found|404|is not supported|NOT_FOUND/i.test(m))continue;
-      if(/429|quota|RESOURCE_EXHAUSTED/i.test(m))throw{code:'rate_limited'};
-      if(/api-not-enabled|not been used|disabled|PERMISSION_DENIED|403/i.test(m)){AIL_OFF=true;throw{code:'ail_off'}}
-      throw e}}
-  throw last||{code:'model'};
+const MODELS=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-flash-latest','gemini-3.5-flash'];
+/* Gemini: через проект Firebase (без своего ключа) или по своему ключу */
+let AIL_OFF=false;
+const AIL_MODELS=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-3.5-flash','gemini-flash-latest'];
+async function streamGem(url,key,sys,contents,onText,signal){
+  const c=new AbortController();const stop=()=>c.abort();if(signal)signal.addEventListener('abort',stop);
+  let first=false;const t=setTimeout(()=>{if(!first)c.abort()},25000);
+  try{
+    const r=await fetch(url,{method:'POST',signal:c.signal,headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:0.6,maxOutputTokens:4096}})});
+    if(r.status===404)return{skip:true};
+    if(!r.ok){let tx='';try{tx=await r.text()}catch(e){}
+      if(r.status===429)throw{code:'rate_limited'};
+      if(r.status===403&&/SERVICE_DISABLED|not been used|USER_PROJECT_DENIED/i.test(tx))throw{code:'ail_off'};
+      if(r.status===400&&/API key|API_KEY/i.test(tx)||r.status===403)throw{code:'bad_key'};
+      if(r.status>=500)return{skip:true};
+      throw{code:'http'}}
+    const rd=r.body.getReader(),dec=new TextDecoder();let buf='',text='';
+    for(;;){const{done,value}=await rd.read();if(done)break;first=true;buf+=dec.decode(value,{stream:true});
+      let i;while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i).trim();buf=buf.slice(i+1);
+        if(!line.startsWith('data:'))continue;try{const j=JSON.parse(line.slice(5));for(const p of (j.candidates?.[0]?.content?.parts||[]))if(p.text&&!p.thought)text+=p.text;onText(text)}catch(e){}}}
+    return{text};
+  }catch(e){if(e&&e.name==='AbortError'){if(signal&&signal.aborted)throw{code:'aborted'};return{skip:true}}throw e}
+  finally{clearTimeout(t);if(signal)signal.removeEventListener('abort',stop)}
 }
 async function gemini(msgs,onText,signal){
-  if(!GKEY)return geminiAIL(msgs,onText);
   const sys=msgs[0].content;const contents=msgs.slice(2).map(m=>({role:m.role==='assistant'?'model':'user',parts:[{text:m.content}]}));
-  const list=CFGM?[CFGM,...MODELS.filter(x=>x!==CFGM)]:MODELS;let last=null;
+  const own=!!GKEY;const base=own?MODELS:AIL_MODELS;const list=CFGM&&base.includes(CFGM)?[CFGM,...base.filter(x=>x!==CFGM)]:base;
   for(const model of list){
-    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':streamGenerateContent?alt=sse',{method:'POST',signal,headers:{'Content-Type':'application/json','x-goog-api-key':GKEY},
-      body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:0.6,maxOutputTokens:4096}})});
-    if(r.status===404){last={code:'model'};continue}
-    if(!r.ok){let t='';try{t=await r.text()}catch(e){}throw{code:r.status===429?'rate_limited':r.status===400&&/API key|API_KEY/i.test(t)?'bad_key':r.status===403?'bad_key':'http',status:r.status}}
-    if(model!==CFGM){CFGM=model;if(SECRET)SECRET.set({model},{merge:true}).catch(()=>{})}
-    const rd=r.body.getReader(),dec=new TextDecoder();let buf='',text='';
-    for(;;){const{done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
-      let i;while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i).trim();buf=buf.slice(i+1);
-        if(!line.startsWith('data:'))continue;try{const j=JSON.parse(line.slice(5));const ps=j.candidates?.[0]?.content?.parts||[];for(const p of ps)if(p.text&&!p.thought)text+=p.text;onText(text)}catch(e){}}}
-    return{text};
+    const url=own?'https://generativelanguage.googleapis.com/v1beta/models/'+model+':streamGenerateContent?alt=sse'
+      :'https://firebasevertexai.googleapis.com/v1beta/projects/'+FB.projectId+'/models/'+model+':streamGenerateContent?alt=sse';
+    try{const r=await streamGem(url,own?GKEY:FB.apiKey,sys,contents,onText,signal);if(r.skip)continue;CFGM=model;return r}
+    catch(e){if(e&&e.code==='ail_off')AIL_OFF=true;throw e}
   }
-  throw last||{code:'model'};
+  throw{code:'busy'};
 }
 function keyCard(){return `<div class="card" style="margin-top:12px"><div class="disp" style="font-size:18px;margin-bottom:6px">Подключи наставника</div>
   <p style="margin-top:0">Наставник работает на бесплатном ИИ Google Gemini. Нужен ключ — один раз:</p>
@@ -630,7 +621,7 @@ async function ask(text){
     m.t=res.text||m.t;
   }catch(e){
     m.err=true;
-    m.t=e&&e.code==='rate_limited'?'Лимит бесплатного Gemini на сейчас исчерпан. Подожди минуту (или до завтра) и попробуй снова.':e&&e.code==='ail_off'?'ИИ в Firebase ещё не включён. Можно вставить свой ключ Gemini ниже.':e&&e.code==='bad_key'?'Ключ Gemini не подходит. Проверь его в настройках наставника.':e&&e.code==='model'?'Gemini не нашёл модель. Напиши Claude — обновлю.':!navigator.onLine?'Нет интернета.':'Не получилось ответить. Попробуй ещё раз.';
+    m.t=e&&e.code==='rate_limited'?'Лимит бесплатного Gemini на сейчас исчерпан. Подожди минуту (или до завтра) и попробуй снова.':e&&e.code==='ail_off'?'ИИ в Firebase ещё не включён. Можно вставить свой ключ Gemini ниже.':e&&e.code==='bad_key'?'Ключ Gemini не подходит. Проверь его в настройках наставника.':e&&e.code==='busy'?'Gemini сейчас перегружен. Попробуй через минуту.':e&&e.code==='model'?'Gemini не нашёл модель. Напиши Claude — обновлю.':!navigator.onLine?'Нет интернета.':'Не получилось ответить. Попробуй ещё раз.';
   }
   delete m.pend;
   const pm=m.t.match(/<plan>([\s\S]*?)<\/plan>/);
