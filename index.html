@@ -283,7 +283,7 @@ const CFG=window.APP_CONFIG||{};const FB=CFG.firebase||{};const FBV='10.12.2';
 let GKEY='',SECRET=null,USER=null;
 function loadScript(src){return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)})}
 async function connect(){
-  if(!FB.apiKey){setSync('local');try{GKEY=localStorage.getItem('put-gkey')||''}catch(e){}render(true);return}
+  if(!FB.apiKey){setSync('local');try{GKEY=localStorage.getItem('put-gkey')||''}catch(e){}render(true);if(importKey)setTimeout(importSheet,400);return}
   const base='https://www.gstatic.com/firebasejs/'+FBV+'/';
   try{await loadScript(base+'firebase-app-compat.js');await Promise.all([loadScript(base+'firebase-auth-compat.js'),loadScript(base+'firebase-firestore-compat.js')])}
   catch(e){setSync('err');toast('Нет интернета — работаю офлайн');return}
@@ -303,6 +303,7 @@ async function connect(){
         firstLive=true;clearTimeout(t);setSync('ok');
         if(snap.empty){const keys=Object.keys(D).filter(k=>D[k]&&(k==='core'||k==='chat'||k[0]==='m'));if(D.core.goals.length||D.core.habits.length||keys.some(k=>k[0]==='m'))save(...keys);return}
       }
+      if(importKey&&!window._impShown){window._impShown=true;setTimeout(importSheet,400)}
       let changed=false;
       for(const doc of snap.docs){const k=doc.id;const v=doc.data();
         if(k==='secret'){GKEY=(v&&v.gemini)||'';CFGM=(v&&v.model)||'';if(view==='mentor')changed=true;continue}
@@ -897,6 +898,29 @@ document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='q'){t.style.height='auto';t.style.height=Math.min(180,t.scrollHeight)+'px'}});
 
 
+
+/* ---------- готовый план по ссылке ?plan=<base64> (данные только в ссылке) ---------- */
+let importKey=null,IMPORTED=null;
+try{const raw=new URLSearchParams(location.search).get('plan');if(raw){const b=raw.replace(/-/g,'+').replace(/_/g,'/');const j=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b),c=>c.charCodeAt(0))));if(j&&Array.isArray(j.items)&&j.items.length&&j.items.length<=60){IMPORTED=j;importKey='link'}}}catch(e){}
+function importSheet(){
+  const pr=IMPORTED;if(!pr)return;
+  const old=D.core.goals;
+  openSheet(`<h3>${esc(pr.title)}${X}</h3>
+  <p class="mut" style="margin-top:-6px">Готовый план: ${pr.items.length} пунктов. Добавится одним нажатием.</p>
+  <div style="margin:6px 0 12px">${pr.items.map(it=>`<div style="padding:5px 0;border-bottom:1px solid var(--soft);${it.parent&&it.parent!=='main'||it.goal?'padding-left:18px':''}"><span class="mut" style="font-size:12px;text-transform:uppercase">${it.kind==='task'?'задача · '+fmtD(it.date):'цель · до '+fmtD(it.due)}</span><br><b>${esc(it.title)}</b>${it.type==='num'?` <span class="mut">${num(it.target)} ₴</span>`:''}</div>`).join('')}</div>
+  ${old.length?`<label class="row" style="flex-wrap:nowrap;margin-bottom:12px"><input type="checkbox" id="impdel" checked style="width:22px;height:22px;accent-color:var(--acc)"> <span>Удалить старые цели (${old.length}) и их задачи — начать с чистого листа</span></label>`:''}
+  <div class="acts"><button class="btn pri" data-act="impgo">Добавить в Путь</button><button class="btn" data-act="close">Не сейчас</button></div>`);
+}
+A.impgo=()=>{
+  const pr=IMPORTED;if(!pr)return;
+  const del=$('#impdel')&&$('#impdel').checked;
+  if(del){const ids=new Set(D.core.goals.map(g=>g.id));D.core.goals=[];for(const h of D.core.habits)if(ids.has(h.goal))h.goal=null;
+    const ks=[];for(const k in D)if(k[0]==='m'){const before=D[k].tasks.length;D[k].tasks=D[k].tasks.filter(t=>!(t.goal&&ids.has(t.goal))&&!t._fromPlan);if(D[k].tasks.length!==before)ks.push(k)}
+    if(ks.length)save(...ks)}
+  const m={plan:JSON.parse(JSON.stringify(pr)),sel:pr.items.map(()=>true),ps:'new'};
+  applyPlan(m);importKey=null;IMPORTED=null;try{history.replaceState(null,'',location.pathname+location.hash)}catch(e){}
+  closeSheet();view='goals';location.hash='goals';render(true);toast('План добавлен: '+pr.items.length+' пунктов');
+};
 /* ---------- install (PWA) ---------- */
 let BIP=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();BIP=e;deskPanel()});
