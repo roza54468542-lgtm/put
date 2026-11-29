@@ -500,7 +500,7 @@ async function streamGem(url,key,sys,contents,onText,signal){
   let first=false;const t=setTimeout(()=>{if(!first)c.abort()},25000);
   try{
     const r=await fetch(url,{method:'POST',signal:c.signal,headers:{'Content-Type':'application/json','x-goog-api-key':key},
-      body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:0.6,maxOutputTokens:4096}})});
+      body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:0.6,maxOutputTokens:12000}})});
     if(r.status===404)return{skip:true};
     if(!r.ok){let tx='';try{tx=await r.text()}catch(e){}
       if(r.status===429)throw{code:'rate_limited'};
@@ -591,6 +591,9 @@ const SYS=`Ты — «Наставник» в личном приложении 
 
 Что ты делаешь:
 - Новая цель: если не хватает срока, текущей точки или сколько времени в день есть — задай 1–3 коротких вопроса. Когда данных хватает — предложи маршрут: измеримая главная цель, этапы-подцели с датами (дробление год → месяцы → недели), привычки и конкретные задачи на ближайшие 7 дней.
+- ПОЛНОТА — главное правило. Если человек перечислил много пунктов (что сделать, к какому сроку, по месяцам), КАЖДЫЙ упомянутый пункт должен стать отдельным элементом плана: отдельной подцелью или отдельной задачей с датой. Никогда не склеивай несколько дел в одну цель и не выкидывай пункты. Лучше 20 точных элементов, чем 5 общих. Перед тем как выдать <plan>, мысленно пройди по сообщению человека фразу за фразой и проверь, что каждое дело есть в плане.
+- Структура: глобальная цель (horizon long или year) — корень (parent null); цели по месяцам — её дети (parent = ref глобальной); конкретные дела месяца — подцели (type check) или задачи с датой, привязанные к своему месяцу. Денежные цели — type num с target и unit «₴». Если у дела есть точная дата («1 декабря») — это задача на эту дату; если только месяц — подцель с due = последний день месяца.
+- Задачи можно ставить дальше 14 дней, если человек сам назвал дату.
 - Цели делай измеримыми: где можно — type "num" с target и unit (например 100000 и "₴", 8 и "кг").
 - Смотри на данные ниже. Если цель behind=true или серии рвутся — честно скажи и предложи корректировку (перенести срок, уменьшить нагрузку, добавить задачи).
 - Утро: 3 главных дела на сегодня из целей, порядок, при нужде предложи задачи на сегодня.
@@ -605,7 +608,7 @@ const SYS=`Ты — «Наставник» в личном приложении 
 {"kind":"habit","title":"…","area":"<id сферы>","goal":"ref|id|null","freq":"daily|weekdays|xweek","days":[1-7, 1=Пн, только для weekdays],"times":число для xweek|null,"target":число|null,"unit":"…","time":"HH:MM"|null}
 {"kind":"task","title":"…","date":"YYYY-MM-DD","time":"HH:MM"|null,"goal":"ref|id|null"}
 {"kind":"update_goal","id":"id существующей цели","title"?:"…","due"?:"YYYY-MM-DD","target"?:число}
-Правила: строго валидный JSON без комментариев; даты не раньше сегодняшней; задачи максимум на 14 дней вперёд; не дублируй то, что уже есть; horizon: week ≤ 7 дней, month ≤ 31, months ≤ 6 мес, year ≤ 12 мес, long больше.`;
+Правила: строго валидный JSON без комментариев; даты не раньше сегодняшней; задачи без явной даты от человека — максимум на 14 дней вперёд; не дублируй то, что уже есть; horizon: week ≤ 7 дней, month ≤ 31, months ≤ 6 мес, year ≤ 12 мес, long больше.`;
 function buildInput(){
   const hist=D.chat.msgs.filter(m=>!m.err&&!m.pend&&m.t).slice(-16).map(m=>({role:m.r==='u'?'user':'assistant',content:m.t+(m.plan?`\n[Предложен план «${m.plan.title||''}» — ${m.ps==='ok'?'пользователь добавил':m.ps==='no'?'пользователь отклонил':'ещё не решено'}]`:'')}));
   while(hist.length&&hist[0].role!=='user')hist.shift();
