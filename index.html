@@ -634,7 +634,14 @@ async function ask(text){
   }
   delete m.pend;
   const pm=m.t.match(/<plan>([\s\S]*?)<\/plan>/);
-  if(pm){try{const p=JSON.parse(pm[1].trim().replace(/^```(json)?|```$/g,''));if(p&&Array.isArray(p.items)&&p.items.length){m.plan=p;m.ps='new';m.sel=p.items.map(()=>true)}}catch(e){}}
+  const parsePlan=t=>{const x=(t||'').match(/<plan>([\s\S]*?)<\/plan>/);if(!x)return null;try{const p=JSON.parse(x[1].trim().replace(/^```(json)?|```$/g,''));return p&&Array.isArray(p.items)&&p.items.length?p:null}catch(e){return null}};
+  let plan=parsePlan(m.t);
+  if(plan&&text.length>120){ // вторая проверка: ничего ли не пропущено
+    const el=$('#msg'+i);if(el){const tp=document.createElement('div');tp.className='typing';tp.textContent='Проверяю, всё ли учёл…';el.appendChild(tp)}
+    try{const chk=await gemini([{role:'user',content:SYS+'\n\nДАННЫЕ ПОЛЬЗОВАТЕЛЯ (JSON):\n'+ctx()},{role:'assistant',content:'Понял.'},{role:'user',content:'Сообщение человека:\n'+text+'\n\nЧерновик плана:\n'+JSON.stringify(plan)+'\n\nПроверь черновик по сообщению фраза за фразой. Каждое дело, срок и сумма из сообщения должны быть отдельным элементом с верной датой (сегодня '+today()+'). Добавь всё пропущенное, исправь неверные сроки и связи parent/goal (ref должны совпадать точно). Верни ТОЛЬКО полный исправленный блок <plan>{...}</plan>.'}],()=>{},aiCtrl.signal);
+      const p2=parsePlan(chk.text);if(p2&&p2.items.length>=plan.items.length)plan=p2}catch(e){}
+  }
+  if(plan){m.plan=plan;m.ps='new';m.sel=plan.items.map(()=>true)}
   m.t=m.t.replace(/<plan>[\s\S]*?(<\/plan>|$)/,'').trim()||(m.plan?'Вот план. Проверь и нажми «Добавить».':m.t);
   if(ms.length>80)ms.splice(0,ms.length-80);
   aiBusy=false;save('chat');render(true);
@@ -642,16 +649,17 @@ async function ask(text){
 function applyPlan(m){
   const p=m.plan,t=today(),map={};const areas=D.core.areas.map(a=>a.id);const keys=new Set(['core']);
   const ar=a=>areas.includes(a)?a:areas[0];
-  const rid=r=>r==null?null:(map[r]||(G(r)?r:null));
+  const nr=r=>String(r).replace(/\s+/g,'');const rid=r=>r==null||r===''?null:(map[nr(r)]||(G(r)?r:null));
   const items=p.items.filter((_,j)=>m.sel[j]!==false);
-  for(const it of items)if(it.kind==='goal')map[it.ref||uid()]=uid();
+  for(const it of items)if(it.kind==='goal')map[nr(it.ref||uid())]=uid();
   for(const it of items){
     if(it.kind==='goal'){
-      const id=it.ref&&map[it.ref]||uid();const hz=HZ[it.horizon]?it.horizon:'month';
+      const id=it.ref&&map[nr(it.ref)]||uid();const hz=HZ[it.horizon]?it.horizon:'month';
       D.core.goals.push({id,title:String(it.title||'Цель').slice(0,140),area:ar(it.area),horizon:hz,parent:null,_p:it.parent,start:t,due:isD(it.due)&&it.due>=t?it.due:add(t,HZD[hz]),kind:it.type==='num'&&+it.target>0?'num':'check',target:+it.target||null,current:0,unit:String(it.unit||'').slice(0,20),done:false});
     }
   }
-  for(const g of D.core.goals)if('_p' in g){g.parent=rid(g._p);if(g.parent===g.id)g.parent=null;delete g._p}
+  const fresh=D.core.goals.filter(g=>'_p' in g);const root=fresh.find(g=>!g._p)||null;
+  for(const g of fresh){const want=g._p;g.parent=rid(want);if(g.parent===g.id)g.parent=null;if(!g.parent&&want&&root&&root!==g)g.parent=root.id;delete g._p}
   for(const it of items){
     if(it.kind==='habit'){
       const fr=['daily','weekdays','xweek'].includes(it.freq)?it.freq:'daily';
