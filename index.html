@@ -491,13 +491,13 @@ V.habits=()=>{
 
 /* ---------- mentor ---------- */
 let aiBusy=false,aiCtrl=null,CFGM='';
-const MODELS=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-flash-latest','gemini-3.5-flash'];
+const MODELS=['gemini-3.6-flash','gemini-3.5-flash-lite','gemini-3.8-flash','gemini-flash-latest'];
 /* Gemini: через проект Firebase (без своего ключа) или по своему ключу */
 let AIL_OFF=false;
-const AIL_MODELS=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-3.5-flash','gemini-flash-latest'];
+const AIL_MODELS=['gemini-3.6-flash','gemini-3.5-flash-lite','gemini-3.8-flash','gemini-flash-latest'];
 async function streamGem(url,key,sys,contents,onText,signal){
   const c=new AbortController();const stop=()=>c.abort();if(signal)signal.addEventListener('abort',stop);
-  let first=false;const t=setTimeout(()=>{if(!first)c.abort()},25000);
+  let first=false;const t=setTimeout(()=>{if(!first)c.abort()},60000);
   try{
     const r=await fetch(url,{method:'POST',signal:c.signal,headers:{'Content-Type':'application/json','x-goog-api-key':key},
       body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:0.6,maxOutputTokens:12000}})});
@@ -636,7 +636,7 @@ async function ask(text){
   const pm=m.t.match(/<plan>([\s\S]*?)<\/plan>/);
   const parsePlan=t=>{const x=(t||'').match(/<plan>([\s\S]*?)<\/plan>/);if(!x)return null;try{const p=JSON.parse(x[1].trim().replace(/^```(json)?|```$/g,''));return p&&Array.isArray(p.items)&&p.items.length?p:null}catch(e){return null}};
   let plan=parsePlan(m.t);
-  if(plan&&text.length>120){ // вторая проверка: ничего ли не пропущено
+  if(plan&&text.length>120&&/lite/.test(CFGM)){ // вторая проверка: ничего ли не пропущено
     const el=$('#msg'+i);if(el){const tp=document.createElement('div');tp.className='typing';tp.textContent='Проверяю, всё ли учёл…';el.appendChild(tp)}
     try{const chk=await gemini([{role:'user',content:SYS+'\n\nДАННЫЕ ПОЛЬЗОВАТЕЛЯ (JSON):\n'+ctx()},{role:'assistant',content:'Понял.'},{role:'user',content:'Сообщение человека:\n'+text+'\n\nЧерновик плана:\n'+JSON.stringify(plan)+'\n\nПроверь черновик по сообщению фраза за фразой. Каждое дело, срок и сумма из сообщения должны быть отдельным элементом с верной датой (сегодня '+today()+'). Добавь всё пропущенное, исправь неверные сроки и связи parent/goal (ref должны совпадать точно). Верни ТОЛЬКО полный исправленный блок <plan>{...}</plan>.'}],()=>{},aiCtrl.signal);
       const p2=parsePlan(chk.text);if(p2&&p2.items.length>=plan.items.length)plan=p2}catch(e){}
@@ -663,11 +663,11 @@ function applyPlan(m){
   for(const it of items){
     if(it.kind==='habit'){
       const fr=['daily','weekdays','xweek'].includes(it.freq)?it.freq:'daily';
-      D.core.habits.push({id:uid(),title:String(it.title||'Привычка').slice(0,140),area:ar(it.area),goal:rid(it.goal),freq:fr,days:fr==='weekdays'?(it.days||[]).map(Number).filter(x=>x>=1&&x<=7):[],times:fr==='xweek'?Math.max(1,Math.min(7,+it.times||3)):null,target:+it.target>0?+it.target:null,unit:String(it.unit||'').slice(0,20),time:isT(it.time)?it.time:null,start:t,arch:false});
+      D.core.habits.push({id:uid(),title:String(it.title||'Привычка').slice(0,140),area:ar(it.area),goal:rid(it.goal??it.parent),freq:fr,days:fr==='weekdays'?(it.days||[]).map(Number).filter(x=>x>=1&&x<=7):[],times:fr==='xweek'?Math.max(1,Math.min(7,+it.times||3)):null,target:+it.target>0?+it.target:null,unit:String(it.unit||'').slice(0,20),time:isT(it.time)?it.time:null,start:t,arch:false});
     }
     if(it.kind==='task'){
       const d=isD(it.date)&&it.date>=t?it.date:t;
-      month(mk(d)).tasks.push({id:uid(),title:String(it.title||'Задача').slice(0,160),date:d,time:isT(it.time)?it.time:null,goal:rid(it.goal),done:false});keys.add(mk(d));
+      month(mk(d)).tasks.push({id:uid(),title:String(it.title||'Задача').slice(0,160),date:d,time:isT(it.time)?it.time:null,goal:rid(it.goal??it.parent),done:false});keys.add(mk(d));
     }
     if(it.kind==='update_goal'){
       const g=G(it.id);if(!g)continue;
