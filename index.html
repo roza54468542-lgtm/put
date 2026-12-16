@@ -913,7 +913,7 @@ function importSheet(){
   const old=D.core.goals;
   openSheet(`<h3>${esc(pr.title)}${X}</h3>
   <p class="mut" style="margin-top:-6px">Готовый план: ${pr.items.length} пунктов. Добавится одним нажатием.</p>
-  <div style="margin:6px 0 12px">${pr.items.map(it=>`<div style="padding:5px 0;border-bottom:1px solid var(--soft);${it.parent&&it.parent!=='main'||it.goal?'padding-left:18px':''}"><span class="mut" style="font-size:12px;text-transform:uppercase">${it.kind==='task'?'задача · '+fmtD(it.date):'цель · до '+fmtD(it.due)}</span><br><b>${esc(it.title)}</b>${it.type==='num'?` <span class="mut">${num(it.target)} ₴</span>`:''}</div>`).join('')}</div>
+  <div style="margin:6px 0 12px">${pr.items.map(it=>`<div style="padding:5px 0;border-bottom:1px solid var(--soft);${it.parent&&it.parent!=='main'||it.goal?'padding-left:18px':''}"><span class="mut" style="font-size:12px;text-transform:uppercase">${it.kind==='task'?'задача · '+(isD(it.date)?fmtD(it.date):''):it.kind==='habit'?'привычка · '+(it.freq==='xweek'?(it.times||3)+' р/нед':it.freq==='weekdays'?(it.days||[]).map(x=>WD[x-1]).join(' '):'каждый день'):'цель'+(isD(it.due)?' · до '+fmtD(it.due):'')}</span><br><b>${esc(it.title)}</b>${it.type==='num'?` <span class="mut">${num(it.target)} ₴</span>`:''}</div>`).join('')}</div>
   ${old.length?`<label class="row" style="flex-wrap:nowrap;margin-bottom:12px"><input type="checkbox" id="impdel" ${pr.replace?'checked':''} style="width:22px;height:22px;accent-color:var(--acc)"> <span>Удалить старые цели (${old.length}) и их задачи — начать с чистого листа</span></label>`:''}
   <div class="acts"><button class="btn pri" data-act="impgo">Добавить в Путь</button><button class="btn" data-act="close">Не сейчас</button></div>`);
 }
