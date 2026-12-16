@@ -283,7 +283,7 @@ const CFG=window.APP_CONFIG||{};const FB=CFG.firebase||{};const FBV='10.12.2';
 let GKEY='',SECRET=null,USER=null;
 function loadScript(src){return new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)})}
 async function connect(){
-  if(!FB.apiKey){setSync('local');try{GKEY=localStorage.getItem('put-gkey')||''}catch(e){}render(true);if(importKey)setTimeout(importSheet,400);return}
+  if(!FB.apiKey){setSync('local');try{GKEY=localStorage.getItem('put-gkey')||''}catch(e){}render(true);if(importKey)setTimeout(importSheet,400);if(COACH_IN)setTimeout(coachSheet,500);return}
   const base='https://www.gstatic.com/firebasejs/'+FBV+'/';
   try{await loadScript(base+'firebase-app-compat.js');await Promise.all([loadScript(base+'firebase-auth-compat.js'),loadScript(base+'firebase-firestore-compat.js')])}
   catch(e){setSync('err');toast('Нет интернета — работаю офлайн');return}
@@ -304,6 +304,7 @@ async function connect(){
         if(snap.empty){const keys=Object.keys(D).filter(k=>D[k]&&(k==='core'||k==='chat'||k[0]==='m'));if(D.core.goals.length||D.core.habits.length||keys.some(k=>k[0]==='m'))save(...keys);return}
       }
       if(importKey&&!window._impShown){window._impShown=true;setTimeout(importSheet,400)}
+      if(COACH_IN&&!window._coachShown){window._coachShown=true;setTimeout(coachSheet,500)}
       let changed=false;
       for(const doc of snap.docs){const k=doc.id;const v=doc.data();
         if(k==='secret'){GKEY=(v&&v.gemini)||'';CFGM=(v&&v.model)||'';if(view==='mentor')changed=true;continue}
@@ -612,10 +613,11 @@ const SYS=`Ты — «Наставник» в личном приложении 
 {"kind":"task","title":"…","date":"YYYY-MM-DD","time":"HH:MM"|null,"goal":"ref|id|null"}
 {"kind":"update_goal","id":"id существующей цели","title"?:"…","due"?:"YYYY-MM-DD","target"?:число}
 Правила: строго валидный JSON без комментариев; даты не раньше сегодняшней; задачи без явной даты от человека — максимум на 14 дней вперёд; не дублируй то, что уже есть; horizon: week ≤ 7 дней, month ≤ 31, months ≤ 6 мес, year ≤ 12 мес, long больше.`;
+function coachBlock(){const c=(D.core.coach||'').trim();return c?'\n\nПРОФИЛЬ ЧЕЛОВЕКА И КАК С НИМ РАБОТАТЬ (написал он сам, следуй этому; при конфликте с правилами формата <plan> выше — правила формата важнее):\n'+c.slice(0,8000):''}
 function buildInput(){
   const hist=D.chat.msgs.filter(m=>!m.err&&!m.pend&&m.t).slice(-16).map(m=>({role:m.r==='u'?'user':'assistant',content:m.t+(m.plan?`\n[Предложен план «${m.plan.title||''}» — ${m.ps==='ok'?'пользователь добавил':m.ps==='no'?'пользователь отклонил':'ещё не решено'}]`:'')}));
   while(hist.length&&hist[0].role!=='user')hist.shift();
-  const out=[{role:'user',content:SYS+'\n\nДАННЫЕ ПОЛЬЗОВАТЕЛЯ (JSON):\n'+ctx()},{role:'assistant',content:'Понял. Готов.'}];
+  const out=[{role:'user',content:SYS+coachBlock()+'\n\nДАННЫЕ ПОЛЬЗОВАТЕЛЯ (JSON):\n'+ctx()},{role:'assistant',content:'Понял. Готов.'}];
   for(const h of hist){const last=out[out.length-1];if(last.role===h.role)last.content+='\n\n'+h.content;else out.push({...h})}
   return out;
 }
@@ -639,7 +641,7 @@ async function ask(text){
   let plan=parsePlan(m.t);
   if(plan&&text.length>120&&/lite/.test(CFGM)){ // вторая проверка: ничего ли не пропущено
     const el=$('#msg'+i);if(el){const tp=document.createElement('div');tp.className='typing';tp.textContent='Проверяю, всё ли учёл…';el.appendChild(tp)}
-    try{const chk=await gemini([{role:'user',content:SYS+'\n\nДАННЫЕ ПОЛЬЗОВАТЕЛЯ (JSON):\n'+ctx()},{role:'assistant',content:'Понял.'},{role:'user',content:'Сообщение человека:\n'+text+'\n\nЧерновик плана:\n'+JSON.stringify(plan)+'\n\nПроверь черновик по сообщению фраза за фразой. Каждое дело, срок и сумма из сообщения должны быть отдельным элементом с верной датой (сегодня '+today()+'). Добавь всё пропущенное, исправь неверные сроки и связи parent/goal (ref должны совпадать точно). Верни ТОЛЬКО полный исправленный блок <plan>{...}</plan>.'}],()=>{},aiCtrl.signal);
+    try{const chk=await gemini([{role:'user',content:SYS+coachBlock()+'\n\nДАННЫЕ ПОЛЬЗОВАТЕЛЯ (JSON):\n'+ctx()},{role:'assistant',content:'Понял.'},{role:'user',content:'Сообщение человека:\n'+text+'\n\nЧерновик плана:\n'+JSON.stringify(plan)+'\n\nПроверь черновик по сообщению фраза за фразой. Каждое дело, срок и сумма из сообщения должны быть отдельным элементом с верной датой (сегодня '+today()+'). Добавь всё пропущенное, исправь неверные сроки и связи parent/goal (ref должны совпадать точно). Верни ТОЛЬКО полный исправленный блок <plan>{...}</plan>.'}],()=>{},aiCtrl.signal);
       const p2=parsePlan(chk.text);if(p2&&p2.items.length>=plan.items.length)plan=p2}catch(e){}
   }
   if(plan){m.plan=plan;m.ps='new';m.sel=plan.items.map(()=>true)}
@@ -796,6 +798,7 @@ function settingsSheet(){
   openSheet(`<h3>Настройки${X}</h3>
   <h2 style="margin-top:0">Тема</h2><div class="skins">${SKINS.map(([k,v])=>`<button class="${D.core.skin===k?'on':''}" data-act="skin" data-k="${k}">${v}</button>`).join('')}</div>
   <h2>Форма меню и кнопок</h2><div class="shapes">${SHAPES.map(([k,v,r])=>`<button class="${(D.core.shape||'sharp')===k?'on':''}" data-act="shape" data-k="${k}"><i style="border-radius:${r}px"></i>${v}</button>`).join('')}</div>
+  <h2>Профиль для наставника</h2><form data-f="coach"><textarea name="c" style="min-height:160px" placeholder="Кто ты, твои цели, как с тобой работать — наставник учитывает это в каждом ответе">${esc(D.core.coach||'')}</textarea><div class="acts"><button class="btn sm pri">Сохранить профиль</button></div></form>
   <h2>Сферы жизни</h2>${D.core.areas.map(a=>`<form data-f="area" data-id="${esc(a.id)}" class="row" style="flex-wrap:nowrap;margin-bottom:8px"><input type="text" name="n" value="${esc(a.name)}" maxlength="40"><button class="btn sm">OK</button>${D.core.areas.length>1?`<button type="button" class="btn sm ghost" data-act="adel" data-id="${esc(a.id)}">✕</button>`:''}</form>`).join('')}
   <form data-f="anew" class="row" style="flex-wrap:nowrap"><input type="text" name="n" maxlength="40" placeholder="Новая сфера, например «Учёба»" required><button class="btn sm pri">+</button></form>
   <h2>Установка</h2><div id="dsk" class="mut"></div>
@@ -900,7 +903,10 @@ document.addEventListener('input',e=>{const t=e.target;
 
 
 /* ---------- готовый план по ссылке ?plan=<base64> (данные только в ссылке) ---------- */
-let importKey=null,IMPORTED=null;
+let importKey=null,IMPORTED=null,COACH_IN=null;
+try{const raw=new URLSearchParams(location.search).get('coach');if(raw){const b=raw.replace(/-/g,'+').replace(/_/g,'/');COACH_IN=new TextDecoder().decode(Uint8Array.from(atob(b),c=>c.charCodeAt(0))).slice(0,8000)}}catch(e){}
+function coachSheet(){if(!COACH_IN)return;openSheet(`<h3>Профиль для наставника${X}</h3><p class="mut" style="margin-top:-6px">Наставник будет учитывать это в каждом ответе. Можно поправить перед сохранением.</p><form data-f="coachin"><textarea name="c" style="min-height:300px">${esc(COACH_IN)}</textarea><div class="acts"><button class="btn pri">Сохранить</button><button type="button" class="btn" data-act="close">Не сейчас</button></div></form>`)}
+F.coachin=(f,fd)=>{D.core.coach=String(fd.get('c')||'').slice(0,8000);save('core');COACH_IN=null;try{history.replaceState(null,'',location.pathname+location.hash)}catch(e){}closeSheet();toast('Профиль сохранён — наставник его учитывает')};
 try{const raw=new URLSearchParams(location.search).get('plan');if(raw){const b=raw.replace(/-/g,'+').replace(/_/g,'/');const j=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b),c=>c.charCodeAt(0))));if(j&&Array.isArray(j.items)&&j.items.length&&j.items.length<=60){IMPORTED=j;importKey='link'}}}catch(e){}
 function importSheet(){
   const pr=IMPORTED;if(!pr)return;
@@ -936,6 +942,7 @@ A.dinst=async()=>{if(!BIP)return;BIP.prompt();try{await BIP.userChoice}catch(e){
 F.setpw=async(f,fd)=>{const pw=String(fd.get('p')||'');if(pw.length<6){toast('Минимум 6 символов');return}const u=firebase.auth().currentUser;if(!u)return;
   try{if(u.providerData.some(p=>p.providerId==='password'))await u.updatePassword(pw);else await u.linkWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,pw));toast('Пароль задан — теперь можно входить по почте и паролю');closeSheet()}
   catch(e){toast(e&&e.code==='auth/requires-recent-login'?'Выйди и войди снова через Google, потом задай пароль':'Не удалось задать пароль')}};
+F.coach=(f,fd)=>{D.core.coach=String(fd.get('c')||'').slice(0,8000);save('core');toast('Профиль наставника сохранён')};
 A.logout=()=>{if(window.firebase)firebase.auth().signOut();closeSheet()};
 A.keyedit=()=>openSheet(`<h3>Ключ Gemini${X}</h3>`+keyCard().replace('<div class="card" style="margin-top:12px">','<div>'));
 F.gkey=async(f,fd)=>{const k=String(fd.get('k')||'').trim();if(k.length<20){toast('Ключ слишком короткий');return}if(!SECRET){if(FB.apiKey){toast('Сначала войди в аккаунт');return}try{localStorage.setItem('put-gkey',k)}catch(e){}GKEY=k;closeSheet();render(true);toast('Наставник подключён');return}
